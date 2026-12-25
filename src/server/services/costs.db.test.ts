@@ -47,6 +47,7 @@ const entry = (itemId: string, fields: Record<string, unknown> = {}) =>
     fxRate: "83.25",
     kind: "actual",
     notes: "",
+    paidById: null,
     ...fields,
   });
 
@@ -336,6 +337,51 @@ describeDb("costs (Postgres)", () => {
         ]),
       );
       expect(february.some((row) => row.itemId === domain.id)).toBe(false);
+    });
+  });
+
+  describe("who paid (COST-10)", () => {
+    const only = async (month: "2030-02" | "2030-03" = "2030-02") =>
+      (await queries.entriesBetween(projectId, month, month))[0];
+
+    it("sets, changes and clears the payer", async () => {
+      const bob = await createTestUser(db, "Bob Buyer");
+      const { id } = await costs.createItem(ada, item());
+      await costs.setEntry(ada, entry(id, { paidById: bob }));
+      expect(await only()).toMatchObject({
+        paidById: bob,
+        paidByName: "Bob Buyer",
+        enteredByName: "Ada Admin",
+      });
+      await costs.setEntry(ada, entry(id, { paidById: ada }));
+      expect(await only()).toMatchObject({ paidById: ada, paidByName: "Ada Admin" });
+      await costs.setEntry(ada, entry(id));
+      expect(await only()).toMatchObject({ paidById: null, paidByName: null });
+    });
+
+    it("refuses an unknown payer, and empties the payer when the user is deleted", async () => {
+      const { id } = await costs.createItem(ada, item());
+      await expectServiceError(
+        costs.setEntry(ada, entry(id, { paidById: "00000000-0000-4000-8000-000000000001" })),
+        "invalid",
+      );
+      const gone = await createTestUser(db, "Gone User");
+      await costs.setEntry(ada, entry(id, { paidById: gone }));
+      await db.execute(sql`DELETE FROM users WHERE id = ${gone}::uuid`);
+      expect(await only()).toMatchObject({ amountMinor: 2000, paidById: null, paidByName: null });
+    });
+
+    it("has no payer on a no-charge month, and copies the payer to the next month", async () => {
+      const { id } = await costs.createItem(ada, item());
+      await costs.setEntry(ada, entry(id, { paidById: ada }));
+      await costs.copyLastMonth(ada, { projectKey: "STK", month: "2030-03" });
+      expect(await only("2030-03")).toMatchObject({
+        kind: "estimate",
+        baseAmountMinor: 166500,
+        paidById: ada,
+      });
+      await costs.setEntry(ada, entry(id, { kind: "no_charge", amountMinor: 0, paidById: ada }));
+      expect(await only()).toMatchObject({ kind: "no_charge", paidById: null });
     });
   });
 

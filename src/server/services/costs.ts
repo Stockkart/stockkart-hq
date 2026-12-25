@@ -39,7 +39,14 @@ import {
 import { directRead, type Read } from "@/server/db/read-batch";
 import { type AppDatabase, type RunAtomic } from "@/server/db/types";
 
-import { conflict, invalid, notFound, pgErrorInfo, UNIQUE_VIOLATION } from "./errors";
+import {
+  conflict,
+  FOREIGN_KEY_VIOLATION,
+  invalid,
+  notFound,
+  pgErrorInfo,
+  UNIQUE_VIOLATION,
+} from "./errors";
 import { notificationsInsert } from "./notifications";
 import { type IdRef, rowsOf, uuidOrNull } from "./sql";
 
@@ -60,11 +67,17 @@ export type AddDefaultCostsData = z.output<typeof addDefaultCostsInput>;
 export type UpdateCostSettingsData = z.output<typeof updateCostSettingsInput>;
 
 const NAME_CONSTRAINT = "cost_items_project_name_unique";
+const PAID_BY_CONSTRAINT = "cost_entries_paid_by_users_id_fk";
 const TZ = sql.raw(`'${COST_TIMEZONE}'`);
 
 const isNameTaken = (error: unknown) => {
   const info = pgErrorInfo(error);
   return info?.code === UNIQUE_VIOLATION && info.constraint === NAME_CONSTRAINT;
+};
+
+const isUnknownPayer = (error: unknown) => {
+  const info = pgErrorInfo(error);
+  return info?.code === FOREIGN_KEY_VIOLATION && info.constraint === PAID_BY_CONSTRAINT;
 };
 
 /**
@@ -138,6 +151,8 @@ const entryRow = z.object({
   kind: z.enum(COST_ENTRY_KINDS),
   notes: z.string().nullable(),
   entered_by_name: z.string().nullable(),
+  paid_by: z.string().nullable(),
+  paid_by_name: z.string().nullable(),
 });
 
 function toEntry(row: z.infer<typeof entryRow>): CostEntryView {
@@ -152,6 +167,8 @@ function toEntry(row: z.infer<typeof entryRow>): CostEntryView {
     kind: row.kind,
     notes: row.notes,
     enteredByName: row.entered_by_name,
+    paidById: row.paid_by,
+    paidByName: row.paid_by_name,
   };
 }
 
@@ -170,10 +187,12 @@ const itemsSql = (projectId: IdRef) => sql`
 const entriesSql = (projectId: IdRef, from: Month, to: Month) => sql`
   SELECT e.id::text, e.item_id::text, to_char(e.period, 'YYYY-MM') AS month,
     e.amount_minor::text, e.currency, e.fx_rate_to_base::text AS fx_rate,
-    e.base_amount_minor::text, e.kind::text, e.notes, u.name AS entered_by_name
+    e.base_amount_minor::text, e.kind::text, e.notes, u.name AS entered_by_name,
+    e.paid_by::text, payer.name AS paid_by_name
   FROM cost_entries e
   JOIN cost_items i ON i.id = e.item_id AND i.deleted_at IS NULL
   LEFT JOIN users u ON u.id = e.entered_by
+  LEFT JOIN users payer ON payer.id = e.paid_by
   WHERE i.project_id = ${projectId}::uuid
     AND e.period BETWEEN ${monthToPeriod(from)}::date AND ${monthToPeriod(to)}::date
   ORDER BY e.period, e.item_id`;
@@ -563,9 +582,10 @@ export function createCostService(db: AppDatabase, options: CostServiceOptions) 
     /**
      * COST-2 one month's amount (insert or replace). In the base currency the base amount is
      * the amount; otherwise `fxRate` is required and the base amount is amount × rate
-     * (half-up). A "no charge" month is stored as 0 in the base currency. The write holds
-     * the project's costs lock (shared) and re-checks the base currency it converted to,
-     * so a concurrent settings change cannot leave a wrongly converted entry.
+     * (half-up). A "no charge" month is stored as 0 in the base currency, without a payer
+     * (COST-10). The write holds the project's costs lock (shared) and re-checks the base
+     * currency it converted to, so a concurrent settings change cannot leave a wrongly
+     * converted entry.
      */
     async setEntry(
       actorId: string,
@@ -576,6 +596,7 @@ export function createCostService(db: AppDatabase, options: CostServiceOptions) 
       const noCharge = input.kind === "no_charge";
       const currency: CostCurrency = noCharge ? base : input.currency;
       const amount = noCharge ? 0 : input.amountMinor;
+      const paidBy = noCharge ? null : input.paidById;
       let fxRate: string | null = null;
       let baseAmount = amount;
       if (currency !== base) {
@@ -589,7 +610,7 @@ export function createCostService(db: AppDatabase, options: CostServiceOptions) 
       // Shared lock vs the settings save's exclusive one (same key): an entry and a base
       // currency change never interleave. The upsert is a SECOND statement, so its snapshot
       // is taken after the lock and its guard sees any settings change committed before.
-      const results = await options.runAtomic([
+      const write = options.runAtomic([
         costsLock(item.project_id, "shared"),
         sql`
         WITH guard AS (
@@ -604,15 +625,16 @@ export function createCostService(db: AppDatabase, options: CostServiceOptions) 
         ),
         saved AS (
           INSERT INTO cost_entries (item_id, period, amount_minor, currency, fx_rate_to_base,
-            base_amount_minor, kind, notes, entered_by)
+            base_amount_minor, kind, notes, entered_by, paid_by)
           SELECT ${item.id}::uuid, ${period}::date, ${amount}::bigint, ${currency},
             ${fxRate}::numeric, ${baseAmount}::bigint, ${input.kind}::cost_entry_kind,
-            ${input.notes}, ${actorId}::uuid
+            ${input.notes}, ${actorId}::uuid, ${uuidOrNull(paidBy)}
           FROM guard
           ON CONFLICT (item_id, period) DO UPDATE SET amount_minor = EXCLUDED.amount_minor,
             currency = EXCLUDED.currency, fx_rate_to_base = EXCLUDED.fx_rate_to_base,
             base_amount_minor = EXCLUDED.base_amount_minor, kind = EXCLUDED.kind,
-            notes = EXCLUDED.notes, entered_by = EXCLUDED.entered_by, updated_at = now()
+            notes = EXCLUDED.notes, entered_by = EXCLUDED.entered_by, paid_by = EXCLUDED.paid_by,
+            updated_at = now()
           RETURNING id, kind
         ),
         entry_activity AS (
@@ -625,6 +647,13 @@ export function createCostService(db: AppDatabase, options: CostServiceOptions) 
         SELECT id::text FROM saved
       `,
       ]);
+      let results: Awaited<typeof write>;
+      try {
+        results = await write;
+      } catch (error) {
+        if (isUnknownPayer(error)) throw invalid("Pick who paid from the list");
+        throw error;
+      }
       const [row] = rowsOf(results.at(-1), z.object({ id: z.string() }));
       if (!row) throw conflict("The costs settings changed; reload and try again");
       return { id: row.id, baseAmountMinor: baseAmount, fxRate };
@@ -675,19 +704,20 @@ export function createCostService(db: AppDatabase, options: CostServiceOptions) 
         fx_rate: entry.fxRate,
         base_amount_minor: entry.baseAmountMinor,
         kind: entry.kind,
+        paid_by: entry.paidById,
       }));
       const period = monthToPeriod(input.month);
       const result = await db.execute(sql`
         WITH input AS (
           SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
             AS r(item_id uuid, amount_minor bigint, currency text, fx_rate numeric,
-              base_amount_minor bigint, kind text)
+              base_amount_minor bigint, kind text, paid_by uuid)
         ),
         saved AS (
           INSERT INTO cost_entries (item_id, period, amount_minor, currency, fx_rate_to_base,
-            base_amount_minor, kind, entered_by)
+            base_amount_minor, kind, entered_by, paid_by)
           SELECT r.item_id, ${period}::date, r.amount_minor, r.currency, r.fx_rate,
-            r.base_amount_minor, r.kind::cost_entry_kind, ${actorId}::uuid
+            r.base_amount_minor, r.kind::cost_entry_kind, ${actorId}::uuid, r.paid_by
           FROM input r
           JOIN cost_items i ON i.id = r.item_id AND i.project_id = ${project.id}::uuid
             AND i.deleted_at IS NULL
@@ -855,7 +885,7 @@ export function createCostQueries(db: AppDatabase, { read = directRead }: { read
       return rowsOf(result, z.object({ id: z.string(), name: z.string(), slug: z.string() }));
     },
 
-    /** Reminder recipients picker: every HQ user. */
+    /** Reminder recipients and "Paid by" pickers: every HQ user. */
     async userOptions(): Promise<CostUserOption[]> {
       const result = await read(
         db.execute(sql`SELECT id::text, name, email FROM users ORDER BY name, id`),

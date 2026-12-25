@@ -39,6 +39,9 @@ export interface CostEntryView {
   kind: CostEntryKind;
   notes: string | null;
   enteredByName: string | null;
+  /** COST-10: who paid it; null = not set. */
+  paidById: string | null;
+  paidByName: string | null;
 }
 
 export interface CostSettingsView {

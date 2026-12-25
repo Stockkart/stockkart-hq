@@ -42,6 +42,7 @@ export function monthCsv(input: {
       `Amount (${base})`,
       "Kind",
       "Notes",
+      "Paid by",
     ]),
     ...view.rows.map(({ item, entry }) =>
       line([
@@ -57,6 +58,7 @@ export function monthCsv(input: {
         amount(entry?.baseAmountMinor ?? null),
         entry ? COST_ENTRY_KIND_LABELS[entry.kind] : "Not entered",
         entry?.notes ?? null,
+        entry?.paidByName ?? null,
       ]),
     ),
     line([input.month, "Cash out", ...Array<null>(7).fill(null), amount(view.totals.cashOut)]),

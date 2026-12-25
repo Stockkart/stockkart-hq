@@ -12,6 +12,12 @@ const MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const MIN_YEAR = 2000;
 const MAX_YEAR = 2100;
 
+/** Every month an entry can have ("All time"). */
+export const ALL_MONTHS: { from: Month; to: Month } = {
+  from: `${MIN_YEAR}-01`,
+  to: `${MAX_YEAR}-12`,
+};
+
 export function isMonth(value: unknown): value is Month {
   if (typeof value !== "string") return false;
   const match = MONTH_PATTERN.exec(value);

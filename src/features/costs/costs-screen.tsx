@@ -19,12 +19,14 @@ import {
 import { CostReminderBanner } from "./reminder-banner";
 import { ItemsTab } from "./items-tab";
 import { MonthTab } from "./month-tab";
+import { PaidByTab } from "./paid-by-tab";
 import { SettingsTab } from "./settings-tab";
 import { YearTab } from "./year-tab";
 
 const TABS: { value: CostTab; label: string }[] = [
   { value: "month", label: "Month" },
   { value: "year", label: "Year" },
+  { value: "paid-by", label: "Paid by" },
   { value: "items", label: "Items" },
   { value: "settings", label: "Settings" },
 ];
@@ -85,7 +87,7 @@ export function CostsScreen({
           const tab = TABS.find((entry) => entry.value === value)?.value;
           if (!tab) return;
           if (tab === "month") go({ tab, month: route.month });
-          else if (tab === "year") go({ tab, year: route.year });
+          else if (tab === "year" || tab === "paid-by") go({ tab, year: route.year });
           else go({ tab });
         }}
       >
@@ -106,6 +108,7 @@ export function CostsScreen({
               entries={entries}
               settings={settings}
               reminder={reminder}
+              users={users}
               runRate={runRate}
               onRunRateChange={setRunRate}
               onMonthChange={(month) => go({ tab: "month", month })}
@@ -124,6 +127,20 @@ export function CostsScreen({
               runRate={runRate}
               onRunRateChange={setRunRate}
               onYearChange={(year) => go({ tab: "year", year })}
+            />
+          ) : null}
+        </TabsContent>
+        <TabsContent value="paid-by">
+          {route.tab === "paid-by" ? (
+            <PaidByTab
+              projectKey={projectKey}
+              year={route.year}
+              allTime={route.allTime}
+              thisMonth={thisMonth}
+              items={items}
+              entries={entries}
+              baseCurrency={settings.baseCurrency}
+              onRangeChange={(range) => go({ tab: "paid-by", ...range })}
             />
           ) : null}
         </TabsContent>

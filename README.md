@@ -682,20 +682,23 @@ the **IMR** (infrastructure monthly run-rate) and the cash paid each month. SPEC
   monthly / yearly / usage, currency INR or USD, optional expected amount, renewal date,
   linked service from the registry, notes). "Add Stockkart defaults" adds DigitalOcean App
   Platform, MongoDB Atlas, Vercel, Neon, Cloudflare R2, the domain, Resend, OpenAI, Gemini,
-  AWS Textract, GitHub, Grafana Cloud and Razorpay fees, without amounts, linked to the
+  AWS Textract, GitHub, Grafana Cloud, Razorpay fees and "Other" (money that belongs to no service), without amounts, linked to the
   registry's default services where they exist; pressing it again adds nothing. Archive
   an item you stopped paying for (its past months still count); drag or use "Move up/down"
   to reorder. Changing an item's currency applies to new months; saved entries keep their
   own currency and rate.
 - **Month** tab (default: this month, `?month=YYYY-MM`, ‹ › to switch): type each item's
   amount inline (Enter or leaving the field saves; Esc reverts), pick actual / estimate /
-  no charge, add a note. "Copy last month" pre-fills the missing monthly and usage rows as
+  no charge, pick who paid, add a note. "Copy last month" pre-fills the missing monthly and usage rows as
   estimates. The top shows **IMR this month** (actuals + estimates, yearly items ÷ 12),
   **cash out this month**, the budget bar (amber when over) and the change vs last month.
   "Show run-rate" spreads yearly items over 12 months in the table.
 - **Year** tab: items × months with row and column totals, the year total, the average
   IMR and the highest month, plus a stacked chart by category ("Show table" for the same
   numbers as a table).
+- **Paid by** tab: what each person paid in a year (or "All time"), then every payment with
+  its payer. Only actual amounts count; estimates are left out until marked actual, and
+  amounts without a payer are grouped as "Not set".
 - **Settings** tab: base currency (fixed once entries exist), monthly budget, reminder day
   (1–28), reminder recipients (default: the project lead) and a default "1 USD = x INR"
   rate. The rate only pre-fills new entries; each entry stores its own rate, editable on
@@ -895,6 +898,9 @@ into a new Neon branch, never straight over `main`).
 - [ ] Board and list views (BRD-6, VW-4): apply migration `0008_view_defaults` to each Neon
       branch. It only adds nullable / defaulted columns (no enum values), so it may be
       applied before the deploy: the code built for 0007 keeps working.
+- [ ] Costs "Paid by" (COST-10): apply migration `0009_cost_paid_by` to each Neon branch
+      BEFORE the deploy (the new code reads the column). It only adds a nullable column, so
+      the code built for 0008 keeps working.
 
 ## Security notes
 

@@ -49,7 +49,7 @@ src/
                           sprints/[sprintId]), diagrams/ (grid, diagrams/[id] editor), roadmap/
                           (RDM-1/2), releases/ (list, releases/[releaseId]; REL-1/2),
                           incidents/ (list, incidents/[key] = INC-n; INC-1/2), services/ (list,
-                          services/[slug]; SVC-1), costs/ (COST-1…8 tabs; costs/export CSV),
+                          services/[slug]; SVC-1), costs/ (COST-1…10 tabs; costs/export CSV),
                           settings/ (PRJ-3, IMP-4 Import tab), trash/;
                           [section] only 404s unknown sections (inside the app shell)
   app/api/auth/           Auth.js route handlers
@@ -282,6 +282,9 @@ entity_id)` → `comments (id, entity_type, entity_id)` keeps a reply on its thr
   `settingsQueries.getSettings`; the issue list applies them in SQL
   (`listIssues({ listDefaults: true })`, from the joined `projects` row, mirroring
   `listDefaultFilters`), so no page gains a round trip. No activity rows.
+- Migration `0009_cost_paid_by` (COST-10) is additive only: `cost_entries.paid_by` (nullable,
+  → users set null). Apply it before the deploy of the code that reads it. Not `entered_by`,
+  which is who typed the entry.
 - @user mentions: `extractUserMentionIds(doc)` (`lib/mentions.ts`) reads `mention` nodes;
   `userMentionSyncCtes` / `userMentionSyncStatement` (`services/sql.ts`) keep the
   `to_type = 'user'` mention links in sync, like the issue-key ones, and RETURN the newly
@@ -577,7 +580,8 @@ and conflict rules; keep these seams intact:
 
 ## Costs notes
 
-Costs (IMR, SPEC §4.18 COST-1…9; README "Costs (IMR)") are built on migration 0007.
+Costs (IMR, SPEC §4.18 COST-1…9; README "Costs (IMR)") are built on migration 0007;
+who paid (COST-10) on 0009.
 Keep these seams intact:
 
 - **Money is integer minor units.** Only `lib/costs/money.ts` turns text into amounts

@@ -13,6 +13,7 @@ describe("costs CSV export (COST-5)", () => {
       amountMinor: 2000,
       currency: "USD",
       fxRate: "83.250000",
+      paidByName: "=Ada",
     }),
   ];
 
@@ -20,11 +21,13 @@ describe("costs CSV export (COST-5)", () => {
     const csv = monthCsv({ items: [evil, plain], entries, month: "2026-10", baseCurrency: "INR" });
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe(
-      "Month,Item,Vendor,Category,Cycle,Service,Currency,Amount,Rate to INR,Amount (INR),Kind,Notes",
+      "Month,Item,Vendor,Category,Cycle,Service,Currency,Amount,Rate to INR,Amount (INR),Kind,Notes,Paid by",
     );
     expect(csv).toContain(`"'=HYPERLINK(""http://x"")","Acme, Inc."`);
     expect(csv).toContain(`"'+1 line\nbreak"`);
-    expect(csv).toContain("2026-10,Vercel,,Hosting,Monthly,,USD,20.00,83.250000,1665.00,Estimate,");
+    expect(csv).toContain(
+      "2026-10,Vercel,,Hosting,Monthly,,USD,20.00,83.250000,1665.00,Estimate,,'=Ada",
+    );
     expect(csv).toContain("2026-10,Cash out,,,,,,,,2899.56");
     expect(csv.endsWith("\r\n")).toBe(true);
   });

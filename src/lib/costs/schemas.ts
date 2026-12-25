@@ -110,6 +110,7 @@ export const setCostEntryInput = z
     fxRate,
     kind: z.enum(COST_ENTRY_KINDS),
     notes: notes("Notes", COST_ENTRY_NOTES_MAX),
+    paidById: id.nullable(),
   })
   .refine((entry) => entry.kind !== "no_charge" || entry.amountMinor === 0, {
     message: "A “no charge” month has no amount",
