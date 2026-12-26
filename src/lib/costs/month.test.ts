@@ -63,7 +63,12 @@ describe("reminderMonth (COST-7)", () => {
 
 describe("costs route", () => {
   it("parses the tab, month and year with safe defaults", () => {
-    expect(parseCostRoute({}, "2026-10")).toEqual({ tab: "month", month: "2026-10", year: 2026 });
+    expect(parseCostRoute({}, "2026-10")).toEqual({
+      tab: "month",
+      month: "2026-10",
+      year: 2026,
+      allTime: false,
+    });
     expect(parseCostRoute({ tab: "year", year: "2025" }, "2026-10")).toMatchObject({
       tab: "year",
       year: 2025,
@@ -76,6 +81,7 @@ describe("costs route", () => {
       tab: "month",
       month: "2026-10",
       year: 2026,
+      allTime: false,
     });
   });
 

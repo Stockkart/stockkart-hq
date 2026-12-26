@@ -1,15 +1,17 @@
 import { COST_TABS, type CostTab } from "./constants";
-import { addMonths, isMonth, isYear, type Month, yearOf } from "./month";
+import { addMonths, ALL_MONTHS, isMonth, isYear, type Month, yearOf } from "./month";
 
 /**
- * The /<KEY>/costs URL (COST-1): `?tab=month|year|items|settings`, `?month=YYYY-MM` (Month
- * tab, default this month) and `?year=YYYY` (Year tab, default this year). Anything
- * malformed falls back to the default, so a bad link still opens the page.
+ * The /<KEY>/costs URL (COST-1): `?tab=month|year|paid-by|items|settings`, `?month=YYYY-MM`
+ * (Month tab, default this month), `?year=YYYY` (Year and Paid by tabs, default this year)
+ * and `?all=1` (Paid by tab: all time). Anything malformed falls back to the default, so a
+ * bad link still opens the page.
  */
 export interface CostRoute {
   tab: CostTab;
   month: Month;
   year: number;
+  allTime: boolean;
 }
 
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
@@ -26,20 +28,26 @@ export function parseCostRoute(
     tab: COST_TABS.find((value) => value === tab) ?? "month",
     month: parsedMonth,
     year: isYear(year) ? year : isMonth(month) ? yearOf(parsedMonth) : yearOf(thisMonth),
+    allTime: first(params.all) === "1",
   };
 }
 
 /**
  * Which entries a tab needs (months, inclusive): the Month tab its month and the 12 before
  * (last month's change, and yearly items' run-rate for both months); the Year tab its year
- * and the 11 months before January (the run-rate of yearly items paid last year). The
- * other tabs need only this month.
+ * and the 11 months before January (the run-rate of yearly items paid last year); the Paid
+ * by tab its year, or everything. The other tabs need only this month.
  */
 export function entriesRange(route: CostRoute, thisMonth: Month): { from: Month; to: Month } {
   if (route.tab === "month") return { from: addMonths(route.month, -12), to: route.month };
   if (route.tab === "year") {
     const january = `${route.year}-01` as Month;
     return { from: addMonths(january, -11), to: addMonths(january, 11) };
+  }
+  if (route.tab === "paid-by") {
+    return route.allTime
+      ? ALL_MONTHS
+      : { from: `${route.year}-01` as Month, to: `${route.year}-12` as Month };
   }
   return { from: thisMonth, to: thisMonth };
 }
@@ -49,6 +57,7 @@ export function costsHref(projectKey: string, query: Partial<CostRoute> = {}): s
   if (query.tab && query.tab !== "month") params.set("tab", query.tab);
   if (query.month) params.set("month", query.month);
   if (query.year !== undefined) params.set("year", String(query.year));
+  if (query.allTime) params.set("all", "1");
   const search = params.toString();
   return `/${projectKey}/costs${search ? `?${search}` : ""}`;
 }

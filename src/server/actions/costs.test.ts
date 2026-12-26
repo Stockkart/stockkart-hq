@@ -60,6 +60,7 @@ const cases: [ActionName, unknown][] = [
       fxRate: "83.25",
       kind: "actual",
       notes: "",
+      paidById: ID,
     },
   ],
   ["clearCostEntryAction", { itemId: ID, month: "2026-10" }],
@@ -120,6 +121,7 @@ describe("costs actions (S-2, COST-1…8)", () => {
     ["a float amount", { amountMinor: 12.5 }],
     ["an amount over the maximum", { amountMinor: 1_000_000_000_000 }],
     ["a no-charge month with an amount", { kind: "no_charge", amountMinor: 5 }],
+    ["a payer that is not an id", { paidById: "Ada" }],
     ["a malformed rate", { fxRate: "83,25,1" }],
     ["a zero rate", { fxRate: "0" }],
     ["a day-of-month period", { month: "2026-10-05" }],
@@ -142,6 +144,7 @@ describe("costs actions (S-2, COST-1…8)", () => {
       fxRate: "83.25",
       kind: "actual",
       notes: "",
+      paidById: null,
     });
     expect(costService.setEntry.mock.calls[0]?.[1]).toMatchObject({ fxRate: "83.250000" });
     for (const reminderDay of [0, 29, 1.5]) {

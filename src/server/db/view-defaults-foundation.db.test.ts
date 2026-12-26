@@ -44,13 +44,14 @@ describeDb("view defaults schema, migration 0008 (Postgres)", () => {
   });
 
   it("applies every migration, 0000 through 0008, on an empty database", async () => {
+    // Later migrations (0009 cost paid by …) apply too.
     const result = await db.execute(
-      sql`SELECT count(*)::int AS n, max(created_at)::text AS last
+      sql`SELECT count(*)::int AS n, bool_or(created_at = ${V0008_WHEN}) AS has_0008
         FROM drizzle.__drizzle_migrations`,
     );
-    expect(rowsOf(result, z.object({ n: z.number(), last: z.string() }))).toEqual([
-      { n: 9, last: String(V0008_WHEN) },
-    ]);
+    const [row] = rowsOf(result, z.object({ n: z.number(), has_0008: z.boolean() }));
+    expect(row?.has_0008).toBe(true);
+    expect(row?.n).toBeGreaterThanOrEqual(9);
   });
 
   it("adds nullable type arrays and empty hidden-status arrays by default", async () => {

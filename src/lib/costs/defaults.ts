@@ -121,4 +121,12 @@ export const STOCKKART_DEFAULT_COSTS: readonly DefaultCostItem[] = [
     currency: "INR",
     serviceSlug: null,
   },
+  {
+    name: "Other",
+    vendor: null,
+    category: "other",
+    billingCycle: "usage",
+    currency: "INR",
+    serviceSlug: null,
+  },
 ];

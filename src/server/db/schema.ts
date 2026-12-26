@@ -1632,6 +1632,8 @@ export const costEntries = pgTable(
     kind: costEntryKindEnum("kind").notNull(),
     notes: text("notes"),
     enteredBy: uuid("entered_by").references(() => users.id, { onDelete: "set null" }),
+    /** COST-10: the HQ user who paid it (not who typed it, `entered_by`); null = not set. */
+    paidBy: uuid("paid_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (table) => [

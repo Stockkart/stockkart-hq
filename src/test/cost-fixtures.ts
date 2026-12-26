@@ -45,6 +45,8 @@ export function fakeEntry(
     kind,
     notes: null,
     enteredByName: null,
+    paidById: null,
+    paidByName: null,
     ...patch,
   };
 }

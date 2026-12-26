@@ -46,6 +46,7 @@ import {
   type CostItemView,
   type CostReminder,
   type CostSettingsView,
+  type CostUserOption,
 } from "@/lib/costs/views";
 import { servicePath } from "@/lib/service-registry/slug";
 import { cn } from "@/lib/utils";
@@ -63,6 +64,7 @@ interface EntryPatch {
   kind: CostEntryKind;
   notes: string | null;
   fxRate: string | null;
+  paidById: string | null;
 }
 
 /** The currency a row's amount is in: the saved entry's, else (new / no charge) the item's. */
@@ -72,9 +74,9 @@ function entryCurrency(item: CostItemView, entry: CostEntryView | null): CostCur
 
 /**
  * COST-4/5 Month tab: one row per active item with this month's amount (inline money
- * input), kind, notes and the change vs last month; "Copy last month", "Mark no charge";
- * the IMR, cash out, budget and last-month comparisons. Edits show at once and roll back if
- * the server refuses (optimistic).
+ * input), kind, who paid it (COST-10), notes and the change vs last month; "Copy last
+ * month", "Mark no charge"; the IMR, cash out, budget and last-month comparisons. Edits show
+ * at once and roll back if the server refuses (optimistic).
  */
 export function MonthTab({
   projectKey,
@@ -84,6 +86,7 @@ export function MonthTab({
   entries: serverEntries,
   settings,
   reminder,
+  users,
   runRate,
   onRunRateChange,
   onMonthChange,
@@ -95,6 +98,7 @@ export function MonthTab({
   entries: CostEntryView[];
   settings: CostSettingsView;
   reminder: CostReminder | null;
+  users: CostUserOption[];
   runRate: boolean;
   onRunRateChange: (on: boolean) => void;
   onMonthChange: (month: Month) => void;
@@ -135,6 +139,7 @@ export function MonthTab({
     const currency: CostCurrency = noCharge ? base : entryCurrency(item, existing ?? null);
     const amountMinor = noCharge ? 0 : patch.amountMinor;
     const fxRate = currency === base ? null : patch.fxRate;
+    const paidById = noCharge ? null : patch.paidById;
     if (currency !== base && !fxRate) {
       toast.error(`Enter the ${currency} → ${base} rate for ${item.name} first`);
       return;
@@ -155,6 +160,8 @@ export function MonthTab({
       kind: patch.kind,
       notes: patch.notes,
       enteredByName: existing?.enteredByName ?? null,
+      paidById,
+      paidByName: users.find((user) => user.id === paidById)?.name ?? null,
     });
     startSave(async () => {
       const result = await callAction(() =>
@@ -166,6 +173,7 @@ export function MonthTab({
           fxRate,
           kind: patch.kind,
           notes: patch.notes ?? "",
+          paidById,
         }),
       );
       if (result === null) {
@@ -310,7 +318,7 @@ export function MonthTab({
         </p>
       ) : (
         <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full min-w-[60rem] text-sm">
+          <table className="w-full min-w-[70rem] text-sm">
             <caption className="sr-only">
               Costs for {monthLabel(month)}, amounts in each item&apos;s currency, totals in {base}
             </caption>
@@ -330,6 +338,9 @@ export function MonthTab({
                 </th>
                 <th scope="col" className="px-2 py-2 font-medium">
                   Kind
+                </th>
+                <th scope="col" className="px-2 py-2 font-medium">
+                  Paid by
                 </th>
                 <th scope="col" className="px-2 py-2 font-medium">
                   Notes
@@ -353,6 +364,7 @@ export function MonthTab({
                   row={row}
                   base={base}
                   usdToInr={settings.defaultUsdToInr}
+                  users={users}
                   runRate={runRate}
                   onSave={(patch) => save(row.item, patch)}
                   onClear={() => clear(row.item)}
@@ -361,7 +373,7 @@ export function MonthTab({
             </tbody>
             <tfoot>
               <tr className="border-t font-medium">
-                <th scope="row" colSpan={6} className="px-3 py-2 text-left">
+                <th scope="row" colSpan={7} className="px-3 py-2 text-left">
                   {runRate ? "IMR (run-rate)" : "Cash out"}
                 </th>
                 <td className="px-2 py-2 text-right tabular-nums">
@@ -382,6 +394,7 @@ function MonthRowView({
   row,
   base,
   usdToInr,
+  users,
   runRate,
   onSave,
   onClear,
@@ -390,6 +403,7 @@ function MonthRowView({
   row: MonthRow;
   base: CostCurrency;
   usdToInr: string | null;
+  users: CostUserOption[];
   runRate: boolean;
   onSave: (patch: EntryPatch) => void;
   onClear: () => void;
@@ -420,13 +434,25 @@ function MonthRowView({
     return parsed.value;
   }
 
+  /** Saves the row with `patch` over what is stored (or over an empty actual entry). */
+  function update(patch: Partial<EntryPatch>) {
+    onSave({
+      amountMinor: entry?.amountMinor ?? 0,
+      kind: entry?.kind ?? "actual",
+      notes: entry?.notes ?? null,
+      fxRate: entry?.fxRate ?? null,
+      paidById: entry?.paidById ?? null,
+      ...patch,
+    });
+  }
+
   function saveAmount(minor: number | null) {
     if (minor === null) {
       if (entry) onClear();
       return;
     }
     const kind = entry && entry.kind !== "no_charge" ? entry.kind : "actual";
-    onSave({ amountMinor: minor, kind, notes: entry?.notes ?? null, fxRate: currentRate() });
+    update({ amountMinor: minor, kind, fxRate: currentRate() });
   }
 
   const rateId = `rate-${item.id}`;
@@ -484,14 +510,7 @@ function MonthRowView({
                 onChange={(event) => setRate(event.target.value)}
                 onBlur={() => {
                   const next = currentRate();
-                  if (next && entry && next !== entry.fxRate) {
-                    onSave({
-                      amountMinor: entry.amountMinor,
-                      kind: entry.kind,
-                      notes: entry.notes,
-                      fxRate: next,
-                    });
-                  }
+                  if (next && entry && next !== entry.fxRate) update({ fxRate: next });
                 }}
               />
               <span aria-hidden="true">{base}</span>
@@ -516,12 +535,27 @@ function MonthRowView({
           }))}
           onChange={(kind) => {
             if (!kind || !entry || kind === entry.kind) return;
-            onSave({
-              amountMinor: kind === "no_charge" ? 0 : entry.amountMinor,
-              kind,
-              notes: entry.notes,
-              fxRate: kind === "no_charge" ? null : (entry.fxRate ?? currentRate()),
-            });
+            update({ kind, fxRate: entry.fxRate ?? currentRate() });
+          }}
+        />
+      </td>
+      <td className="px-2 py-2">
+        <Select
+          label={`${item.name} paid by`}
+          aria-label={`${item.name} paid by`}
+          className="h-8 w-36"
+          disabled={!entry || entry.kind === "no_charge"}
+          value={entry?.paidById ?? null}
+          placeholder="Not set"
+          clearLabel="Not set"
+          options={users.map((user) => ({
+            value: user.id,
+            label: user.name,
+            keywords: user.email,
+          }))}
+          onChange={(paidById) => {
+            if (!entry || paidById === entry.paidById) return;
+            update({ paidById });
           }}
         />
       </td>
@@ -539,12 +573,7 @@ function MonthRowView({
           onChange={(event) => setNotes(event.target.value)}
           onBlur={() => {
             if (!entry || notes.trim() === (entry.notes ?? "")) return;
-            onSave({
-              amountMinor: entry.amountMinor,
-              kind: entry.kind,
-              notes: notes.trim() === "" ? null : notes,
-              fxRate: entry.fxRate,
-            });
+            update({ notes: notes.trim() === "" ? null : notes });
           }}
         />
       </td>
@@ -567,14 +596,7 @@ function MonthRowView({
           <DropdownMenuContent align="end">
             <DropdownMenuItem
               disabled={entry?.kind === "no_charge"}
-              onSelect={() =>
-                onSave({
-                  amountMinor: 0,
-                  kind: "no_charge",
-                  notes: entry?.notes ?? null,
-                  fxRate: null,
-                })
-              }
+              onSelect={() => update({ kind: "no_charge" })}
             >
               Mark no charge
             </DropdownMenuItem>

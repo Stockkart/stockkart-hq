@@ -98,5 +98,5 @@ export const DEFAULT_BASE_CURRENCY: CostCurrency = "INR";
 export const COST_TIMEZONE = "Asia/Kolkata";
 
 /** Tabs of /<KEY>/costs (`?tab=`). */
-export const COST_TABS = ["month", "year", "items", "settings"] as const;
+export const COST_TABS = ["month", "year", "paid-by", "items", "settings"] as const;
 export type CostTab = (typeof COST_TABS)[number];

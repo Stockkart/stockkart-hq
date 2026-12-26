@@ -249,6 +249,7 @@ export interface CopiedEntry {
   fxRate: string | null;
   baseAmountMinor: number;
   kind: CostEntryKind;
+  paidById: string | null;
 }
 
 /**
@@ -276,7 +277,64 @@ export function copyLastMonthPlan(
         fxRate: previous.fxRate,
         baseAmountMinor: previous.baseAmountMinor,
         kind: previous.kind === "no_charge" ? "no_charge" : "estimate",
+        paidById: previous.paidById,
       },
     ];
   });
+}
+
+export interface PayerTotal {
+  /** Null: actual entries without a payer ("Not set"). */
+  userId: string | null;
+  name: string | null;
+  total: number;
+  payments: number;
+}
+
+export interface PaidByView {
+  /** Largest total first, "Not set" last. */
+  payers: PayerTotal[];
+  /** Newest month first, then list order. */
+  payments: { item: CostItemView; entry: CostEntryView }[];
+  total: number;
+  /** Estimates left out: money not paid yet. */
+  estimates: number;
+}
+
+/**
+ * COST-10 Paid by tab: what each person paid. Only ACTUAL entries count: an estimate is not
+ * paid yet and "no charge" costs nothing.
+ */
+export function buildPaidBy(input: {
+  items: readonly CostItemView[];
+  entries: readonly CostEntryView[];
+}): PaidByView {
+  const order = new Map(input.items.map((item, i) => [item.id, { item, i }]));
+  const payments = input.entries
+    .flatMap((entry) => {
+      const found = order.get(entry.itemId);
+      return entry.kind === "actual" && found ? [{ ...found, entry }] : [];
+    })
+    .sort((a, b) => b.entry.month.localeCompare(a.entry.month) || a.i - b.i)
+    .map(({ item, entry }) => ({ item, entry }));
+  const payers = new Map<string | null, PayerTotal>();
+  for (const { entry } of payments) {
+    const payer = payers.get(entry.paidById) ?? {
+      userId: entry.paidById,
+      name: entry.paidByName,
+      total: 0,
+      payments: 0,
+    };
+    payer.total += entry.baseAmountMinor;
+    payer.payments += 1;
+    payers.set(entry.paidById, payer);
+  }
+  return {
+    payers: [...payers.values()].sort(
+      (a, b) => Number(a.userId === null) - Number(b.userId === null) || b.total - a.total,
+    ),
+    payments,
+    total: payments.reduce((sum, { entry }) => sum + entry.baseAmountMinor, 0),
+    estimates: input.entries.filter((entry) => entry.kind === "estimate").length,
+  };
 }

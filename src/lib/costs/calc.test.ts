@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fakeEntry, fakeItem } from "@/test/cost-fixtures";
 
 import {
+  buildPaidBy,
   buildMonthView,
   buildYearGrid,
   copyLastMonthPlan,
@@ -201,7 +202,7 @@ describe("copyLastMonthPlan (COST-5)", () => {
     const archived = fakeItem({ name: "Archived", active: false });
     const usd = fakeItem({ name: "USD", currency: "USD" });
     const entries = [
-      fakeEntry(hosting, "2026-09", 1000, "actual"),
+      fakeEntry(hosting, "2026-09", 1000, "actual", { paidById: "u1" }),
       fakeEntry(free, "2026-09", 0, "no_charge"),
       fakeEntry(filled, "2026-09", 1000),
       fakeEntry(filled, "2026-10", 1500),
@@ -219,7 +220,12 @@ describe("copyLastMonthPlan (COST-5)", () => {
       "2026-10",
     );
     expect(plan).toEqual([
-      expect.objectContaining({ itemId: hosting.id, amountMinor: 1000, kind: "estimate" }),
+      expect.objectContaining({
+        itemId: hosting.id,
+        amountMinor: 1000,
+        kind: "estimate",
+        paidById: "u1",
+      }),
       expect.objectContaining({ itemId: free.id, amountMinor: 0, kind: "no_charge" }),
       {
         itemId: usd.id,
@@ -228,6 +234,7 @@ describe("copyLastMonthPlan (COST-5)", () => {
         fxRate: "83.250000",
         baseAmountMinor: 166500,
         kind: "estimate",
+        paidById: null,
       },
     ]);
   });
@@ -236,3 +243,36 @@ describe("copyLastMonthPlan (COST-5)", () => {
 function percent(current: number, previous: number) {
   return Math.round(((current - previous) * 1000) / previous) / 10;
 }
+
+describe("buildPaidBy (COST-10)", () => {
+  const a = fakeItem({ name: "A" });
+  const b = fakeItem({ name: "B" });
+  const ada = { paidById: "u1", paidByName: "Ada" };
+  const bob = { paidById: "u2", paidByName: "Bob" };
+
+  it("sums actual entries per person, Not set last, newest month first", () => {
+    const view = buildPaidBy({
+      items: [a, b],
+      entries: [
+        fakeEntry(b, "2026-09", 500),
+        fakeEntry(a, "2026-09", 100, "actual", ada),
+        fakeEntry(b, "2026-10", 300, "actual", bob),
+        fakeEntry(a, "2026-10", 50, "actual", ada),
+        fakeEntry(a, "2026-11", 999, "estimate", ada),
+        fakeEntry(b, "2026-11", 0, "no_charge"),
+      ],
+    });
+    expect(view.payers).toEqual([
+      { userId: "u2", name: "Bob", total: 300, payments: 1 },
+      { userId: "u1", name: "Ada", total: 150, payments: 2 },
+      { userId: null, name: null, total: 500, payments: 1 },
+    ]);
+    expect(view.payments.map(({ item, entry }) => `${entry.month} ${item.name}`)).toEqual([
+      "2026-10 A",
+      "2026-10 B",
+      "2026-09 A",
+      "2026-09 B",
+    ]);
+    expect(view).toMatchObject({ total: 950, estimates: 1 });
+  });
+});

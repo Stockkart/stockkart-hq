@@ -68,27 +68,30 @@ describeDb("round trips of the costs pages (Postgres)", () => {
     await testDb?.close();
   });
 
-  it.each([[{}], [{ tab: "year", year: "2031" }], [{ tab: "items" }], [{ tab: "settings" }]])(
-    "costs page %j: one round trip, with the reminder banner",
-    async (params) => {
-      const { read, trips } = counted();
-      const route = parseCostRoute(params, today.month);
-      const [, , , , project, [items, , settings, reminder, services, users]] = await Promise.all([
-        ...appLayoutReads(db, read, lead),
-        createIssueQueries(db, { read }).getProject("STK"),
-        Promise.all(
-          costPageReads(createCostQueries(db, { read }), projectIdByKey("STK"), route, today),
-        ),
-      ]);
-      expect(trips()).toBe(1);
-      expect(project?.key).toBe("STK");
-      expect(items.map((item) => item.name)).toEqual(["Vercel"]);
-      expect(settings.leadId).toBe(lead);
-      expect(reminder).toEqual({ projectKey: "STK", month: "2031-02", missingCount: 1 });
-      expect(services).toEqual([]);
-      expect(users.map((user) => user.id)).toContain(lead);
-    },
-  );
+  it.each([
+    [{}],
+    [{ tab: "year", year: "2031" }],
+    [{ tab: "paid-by", all: "1" }],
+    [{ tab: "items" }],
+    [{ tab: "settings" }],
+  ])("costs page %j: one round trip, with the reminder banner", async (params) => {
+    const { read, trips } = counted();
+    const route = parseCostRoute(params, today.month);
+    const [, , , , project, [items, , settings, reminder, services, users]] = await Promise.all([
+      ...appLayoutReads(db, read, lead),
+      createIssueQueries(db, { read }).getProject("STK"),
+      Promise.all(
+        costPageReads(createCostQueries(db, { read }), projectIdByKey("STK"), route, today),
+      ),
+    ]);
+    expect(trips()).toBe(1);
+    expect(project?.key).toBe("STK");
+    expect(items.map((item) => item.name)).toEqual(["Vercel"]);
+    expect(settings.leadId).toBe(lead);
+    expect(reminder).toEqual({ projectKey: "STK", month: "2031-02", missingCount: 1 });
+    expect(services).toEqual([]);
+    expect(users.map((user) => user.id)).toContain(lead);
+  });
 
   it("My Work with the cost reminder card: one round trip", async () => {
     const { read, trips } = counted();
